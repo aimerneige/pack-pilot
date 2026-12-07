@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         四万分之一 · 自动抽卡
 // @namespace    https://ani.linxy.dev/
-// @version      1.3.0
+// @version      1.4.0
 // @description  自动打开已有卡包，编辑和备份本地游戏存档
 // @match        https://ani.linxy.dev/*
 // @run-at       document-idle
@@ -17,6 +17,7 @@
   const stallTimeout = 20_000;
   const saveKey = 'anime-archive-1';
   const backupKey = `${saveKey}:editor-backup`;
+  const catalogKey = `${saveKey}:pack-catalog`;
 
   const panel = document.createElement('div');
   panel.style.cssText = 'position:fixed;top:calc(env(safe-area-inset-top) + 8px);right:8px;z-index:2147483647;max-width:calc(100vw - 16px);padding:8px 10px;border:1px solid #b7b9da;border-radius:8px;background:#f5f5ff;color:#242041;box-shadow:0 2px 8px #241c4730;font:14px/1.4 system-ui,sans-serif';
@@ -236,7 +237,7 @@
   const search = form.querySelector('input[type="search"]');
   const stock = form.querySelector('[data-stock]');
   const stockStatus = form.querySelector('[data-stock-status]');
-  let packLabels;
+  let packLabels = new Map();
   let originalSave;
 
   function idle() {
@@ -262,6 +263,45 @@
     form.elements.level.value = data?.level.lv ?? 1;
   }
 
+  function scanPackCatalog(packs) {
+    const stored = localStorage.getItem(catalogKey);
+    let previous;
+    try {
+      previous = JSON.parse(stored);
+    } catch {
+      previous = null;
+    }
+    const labels = new Map([...packLabels, ...Object.entries(previous ?? {})]);
+    for (const key of Object.keys(packs ?? {})) {
+      if (!labels.has(key)) labels.set(key, '');
+    }
+    for (const slot of document.querySelectorAll('#tray [data-pack][aria-label]')) {
+      labels.set(slot.dataset.pack, slot.getAttribute('aria-label').replace(/\s+\d+\s*张$/, ''));
+    }
+
+    const pool = window.ANIME;
+    for (const key of [...labels.keys()]) {
+      const id = key.match(/^(?:work:(?:3|5|10)|workRare:3):(\d{1,6})$/)?.[1];
+      if (!id || pool?.isWorkCandidate?.(Number(id)) === false) continue;
+      // 作品十连来自星辰商店，只推断普通货架包和稀有货架包。
+      for (const variant of [`work:3:${id}`, `work:5:${id}`, `workRare:3:${id}`]) {
+        if (!labels.has(variant)) labels.set(variant, '');
+      }
+    }
+    packLabels = labels;
+    const updated = JSON.stringify(Object.fromEntries(labels));
+    if (updated !== stored) localStorage.setItem(catalogKey, updated);
+  }
+
+  function scanCurrentPacks() {
+    try {
+      const data = JSON.parse(localStorage.getItem(saveKey));
+      scanPackCatalog(data?.packs);
+    } catch (error) {
+      console.warn('Could not update the pack catalog', error);
+    }
+  }
+
   function renderStock(packs) {
     stock.replaceChildren();
     if (!packs) {
@@ -272,14 +312,19 @@
     const terms = search.value.normalize('NFKC').toLowerCase().trim().split(/\s+/).filter(Boolean);
     const entries = Object.entries(packs).filter(([, count]) => Number.isSafeInteger(count) && count >= 0);
     const pool = window.ANIME;
+    const inventory = new Map(entries);
+    for (const key of packLabels.keys()) {
+      if (!Object.hasOwn(packs, key)) inventory.set(key, 0);
+    }
     const rows = document.createDocumentFragment();
     let matches = 0;
-    for (const [key, count] of entries) {
+    for (const [key, count] of inventory) {
       const [kind, size, workId] = key.split(':');
       const isWork = kind === 'work' || kind === 'workRare';
       const work = isWork ? pool?.workInfo?.(Number(workId)) : null;
       const siteName = work ? `${kind === 'workRare' ? '稀有' : ''}${work.title}包` : pool?.packNames?.[kind];
-      const title = packLabels.get(key) || (typeof siteName === 'string' ? siteName : kind === 'base' ? '基础包' : key);
+      const scannedName = packLabels.get(key);
+      const title = typeof scannedName === 'string' && scannedName ? scannedName : typeof siteName === 'string' ? siteName : kind === 'base' ? '基础包' : key;
       const searchable = `${title} ${key} ${work?.title ?? ''}`.normalize('NFKC').toLowerCase();
       if (!terms.every(term => searchable.includes(term))) continue;
 
@@ -296,16 +341,17 @@
       label.htmlFor = quantity.id;
       label.textContent = title;
       meta.textContent = /^\d+$/.test(size) ? `${key} · 每包 ${size} 张` : key;
+      if (!Object.hasOwn(packs, key)) meta.textContent += ' · 可添加';
       label.append(meta);
       row.append(label, quantity);
       rows.append(row);
     }
     stock.append(rows);
-    stockStatus.textContent = matches ? `显示 ${matches} / ${entries.length} 种卡包` : entries.length ? '没有匹配的卡包' : '库存里没有卡包';
+    if (!terms.length && matches) stockStatus.textContent = `库存 ${entries.filter(([, count]) => count > 0).length} 种 · 已记录 ${matches} 种`;
+    else stockStatus.textContent = matches ? `找到 ${matches} 种卡包` : inventory.size ? '没有匹配的卡包' : '库存里没有卡包';
   }
 
-  function loadDraft(raw) {
-    const data = parseSave(raw);
+  function loadDraft(data) {
     json.value = JSON.stringify(data, null, 2);
     fillFields(data);
     renderStock(data.packs);
@@ -314,11 +360,9 @@
   function readCurrentSave() {
     const raw = localStorage.getItem(saveKey);
     if (raw === null) throw new Error('当前没有存档，请先开一包让游戏创建存档');
-    packLabels = new Map([...document.querySelectorAll('#tray [data-pack][aria-label]')].map(button => [
-      button.dataset.pack,
-      button.getAttribute('aria-label').replace(/\s+\d+\s*张$/, ''),
-    ]));
-    loadDraft(raw);
+    const data = parseSave(raw);
+    scanCurrentPacks();
+    loadDraft(data);
     originalSave = raw;
     backup.disabled = localStorage.getItem(backupKey) === null;
   }
@@ -361,10 +405,11 @@
     const data = parseSave(json.value);
     const quantity = target.valueAsNumber;
     if (!Number.isSafeInteger(quantity) || quantity < 0) {
-      target.value = String(data.packs[key]);
+      target.value = String(data.packs[key] ?? 0);
       feedback.textContent = '卡包数量必须是非负整数';
       return;
     }
+    if (quantity === 0 && !Object.hasOwn(data.packs, key)) return;
     data.packs[key] = quantity;
     if (key === 'base:1') data.baseLimited = true;
     json.value = JSON.stringify(data, null, 2);
@@ -399,7 +444,7 @@
 
   backup.addEventListener('click', () => {
     try {
-      loadDraft(localStorage.getItem(backupKey));
+      loadDraft(parseSave(localStorage.getItem(backupKey)));
       feedback.textContent = '已载入备份，点击「保存并刷新」应用';
     } catch (error) {
       feedback.textContent = `读取备份失败：${error.message}`;
@@ -421,9 +466,24 @@
       }
       localStorage.setItem(backupKey, originalSave);
       localStorage.setItem(saveKey, updated);
+      scanCurrentPacks();
       location.reload();
     } catch (error) {
       feedback.textContent = `保存失败：${error.message}`;
     }
   });
+
+  const tray = byId('tray');
+  const pile = byId('pileCount');
+  const inventoryObserver = new MutationObserver(records => {
+    const changed = records.some(record => record.target === tray || record.type === 'attributes' ||
+      (record.target === pile && !pile.hidden && [...record.removedNodes].every(node => /^×?0?$/.test(node.textContent))));
+    if (changed) scanCurrentPacks();
+  });
+  if (tray) inventoryObserver.observe(tray, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-pack', 'aria-label'] });
+  if (pile) inventoryObserver.observe(pile, { childList: true });
+  window.addEventListener('storage', event => {
+    if (event.key === saveKey) scanCurrentPacks();
+  });
+  scanCurrentPacks();
 })();
