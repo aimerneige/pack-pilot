@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         四万分之一 · 自动抽卡
 // @namespace    https://ani.linxy.dev/
-// @version      1.2.0
+// @version      1.3.0
 // @description  自动打开已有卡包，编辑和备份本地游戏存档
 // @match        https://ani.linxy.dev/*
 // @run-at       document-idle
@@ -24,10 +24,12 @@
     <label>开包数 <input type="number" min="1" max="99999" step="1" value="10" required style="width:5em"></label>
     <button type="button">开始自动抽卡</button>
     <button type="button">编辑存档</button>
+    <label style="display:block"><input type="checkbox"> 全开加速（每轮最多花 20 星辰）</label>
     <div role="status" aria-live="polite"></div>`;
   document.body.append(panel);
 
   const input = panel.querySelector('input');
+  const allowAll = panel.querySelector('input[type="checkbox"]');
   const [toggle, edit] = panel.querySelectorAll('button');
   const status = panel.querySelector('[role="status"]');
   let run = null;
@@ -48,9 +50,35 @@
     clearTimeout(timer);
     run = null;
     input.disabled = false;
+    allowAll.disabled = false;
     edit.disabled = false;
     toggle.textContent = '开始自动抽卡';
     status.textContent = message;
+  }
+
+  function tryAllOpen(remaining, freeSize) {
+    const button = byId('allOpen');
+    const dialog = byId('dialog');
+    if (!run.useAll || remaining <= freeSize || !available(button) || !dialog) return false;
+
+    button.click();
+    if (!dialog.open) return false;
+    if (dialog.querySelector('#dialogTitle')?.textContent.trim() !== '全开') return true;
+
+    // 只确认刚才打开的全开报价，批次和费用以网站显示为准。
+    const confirm = dialog.querySelector('button[data-all-go]');
+    const quote = confirm?.textContent.trim().match(/^(?:免费开|花\s+([\d,]+)\s+星辰[，,]\s*开)\s+([\d,]+)\s+包$/);
+    const cost = Number(quote?.[1]?.replaceAll(',', '') ?? 0);
+    const size = Number(quote?.[2].replaceAll(',', ''));
+    if (available(confirm) && cost >= 0 && cost <= 20 && size > freeSize && size <= remaining) {
+      confirm.click();
+      return true;
+    }
+
+    dialog.close();
+    // 报价不合适时，这一轮改用普通连开或单包，避免反复弹窗。
+    run.useAll = false;
+    return false;
   }
 
   function tick() {
@@ -99,13 +127,19 @@
     } else if (!busy && !document.body.classList.contains('chest-collecting') && !byId('stage')?.classList.contains('swapping')) {
       if (byId('stage')?.classList.contains('no-packs')) return stop(`${progress}，卡包已用完`);
 
-      const batch = byId('baseTen');
-      const size = Number(batch?.getAttribute('aria-label')?.match(/一次开\s+(\d+)\s+包/)?.[1]);
-      const next = available(batch) && size >= 10 && size <= run.limit - opened ? batch : pouch;
       // 等本次开包离开主页后再发起下一次，避免动画或弹窗导致重复点击。
-      if (!run.opening && available(next)) {
-        run.opening = true;
-        next.click();
+      if (!run.opening) {
+        const remaining = run.limit - opened;
+        const batch = byId('baseTen');
+        const size = Number(batch?.getAttribute('aria-label')?.match(/一次开\s+(\d+)\s+包/)?.[1]);
+        const useBatch = available(batch) && size >= 10 && size <= remaining;
+        const next = useBatch ? batch : pouch;
+        if (tryAllOpen(remaining, useBatch ? size : 1)) {
+          run.opening = true;
+        } else if (available(next)) {
+          run.opening = true;
+          next.click();
+        }
       }
     }
 
@@ -126,8 +160,9 @@
       return;
     }
 
-    run = { start, count: start, limit: input.valueAsNumber, screen: 'home', progressAt: Date.now(), opening: false };
+    run = { start, count: start, limit: input.valueAsNumber, screen: 'home', progressAt: Date.now(), opening: false, useAll: allowAll.checked };
     input.disabled = true;
+    allowAll.disabled = true;
     edit.disabled = true;
     toggle.textContent = '停止';
     tick();
