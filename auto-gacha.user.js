@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         四万分之一 · 自动抽卡
 // @namespace    https://ani.linxy.dev/
-// @version      1.4.0
+// @version      1.5.0
 // @description  自动打开已有卡包，编辑和备份本地游戏存档
 // @match        https://ani.linxy.dev/*
 // @run-at       document-idle
@@ -20,17 +20,18 @@
   const catalogKey = `${saveKey}:pack-catalog`;
 
   const panel = document.createElement('div');
-  panel.style.cssText = 'position:fixed;top:calc(env(safe-area-inset-top) + 8px);right:8px;z-index:2147483647;max-width:calc(100vw - 16px);padding:8px 10px;border:1px solid #b7b9da;border-radius:8px;background:#f5f5ff;color:#242041;box-shadow:0 2px 8px #241c4730;font:14px/1.4 system-ui,sans-serif';
+  panel.className = 'ag-panel';
   panel.innerHTML = `
-    <label>开包数 <input type="number" min="1" max="99999" step="1" value="10" required style="width:5em"></label>
-    <button type="button">开始自动抽卡</button>
+    <label class="ag-target">开包数 <input type="number" min="1" max="99999" step="1" value="10" required></label>
+    <button type="button" class="ag-primary">开始自动抽卡</button>
     <button type="button">编辑存档</button>
-    <label style="display:block"><input type="checkbox"> 全开加速（每轮最多花 20 星辰）</label>
-    <div role="status" aria-live="polite"></div>`;
+    <label class="ag-acceleration"><input type="checkbox"> 全开加速 <small>每轮最多花 20 星辰</small></label>
+    <div class="ag-run-status" role="status" aria-live="polite"></div>`;
   document.body.append(panel);
 
   const input = panel.querySelector('input');
   const allowAll = panel.querySelector('input[type="checkbox"]');
+  allowAll.closest('label').hidden = !byId('allOpen');
   const [toggle, edit] = panel.querySelectorAll('button');
   const status = panel.querySelector('[role="status"]');
   let run = null;
@@ -169,39 +170,60 @@
     tick();
   });
 
+  const styles = document.createElement('style');
+  styles.textContent = `
+    :is(.ag-panel,.ag-editor){--ag-ink:#272139;--ag-muted:#615974;--ag-line:#e6e0ef;--ag-tint:#f7f4fc;--ag-accent:#533a91;color:var(--ag-ink);font:14px/1.45 system-ui,sans-serif}
+    :is(.ag-panel,.ag-editor) button{padding:6px 10px;border:1px solid var(--ag-line);border-radius:8px;background:#fff;color:var(--ag-ink);font:inherit;cursor:pointer}
+    :is(.ag-panel,.ag-editor) button:disabled{opacity:.55;cursor:default}
+    :is(.ag-panel,.ag-editor) .ag-primary{background:var(--ag-accent);border-color:var(--ag-accent);color:#fff;font-weight:600}
+    :is(.ag-panel,.ag-editor) :is(button,input,select,textarea,summary):focus-visible{outline:2px solid var(--ag-accent);outline-offset:2px}
+    .ag-panel{position:fixed;top:calc(env(safe-area-inset-top) + 8px);right:8px;z-index:2147483647;display:grid;grid-template-columns:auto auto auto;align-items:center;gap:8px;box-sizing:border-box;max-width:calc(100vw - 16px);padding:9px 10px;border:1px solid var(--ag-line);border-radius:12px;background:#fff;box-shadow:0 4px 16px #2a1e4526;font-size:13px}
+    .ag-target{display:flex;align-items:center;gap:4px;white-space:nowrap}
+    .ag-target input{width:5.6em;min-width:0;padding:5px 4px;border:1px solid var(--ag-line);border-radius:6px;background:var(--ag-tint);color:inherit;font:inherit}
+    .ag-acceleration,.ag-run-status{grid-column:1/-1}
+    .ag-acceleration{display:flex;align-items:center;gap:5px;margin:0;color:var(--ag-ink)}
+    .ag-acceleration[hidden],.ag-run-status:empty{display:none}
+    .ag-acceleration input{margin:0;accent-color:var(--ag-accent)}
+    .ag-acceleration small{margin-inline-start:auto;color:var(--ag-muted);font-size:11px}
+    .ag-run-status{padding:5px 8px;border-radius:6px;background:var(--ag-tint);color:var(--ag-ink);overflow-wrap:anywhere}
+    .ag-editor{box-sizing:border-box;width:min(44rem,calc(100vw - 24px));max-height:88dvh;margin:auto;padding:0;overflow:hidden;border:1px solid var(--ag-line);border-radius:16px;background:#fff;box-shadow:0 16px 52px #2a1e4540}
+    .ag-editor form{display:flex;flex-direction:column;max-height:88dvh;margin:0}
+    .ag-editor header,.ag-footer{padding:12px 20px;background:var(--ag-tint)}
+    .ag-editor header{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--ag-line)}
+    .ag-editor h2,.ag-editor h3{margin:0;color:var(--ag-ink);font:650 18px/1.3 system-ui,sans-serif}
+    .ag-editor h3{font-size:15px}
+    .ag-body{overflow:auto;padding:0 20px 14px;min-height:0}
+    .ag-editor fieldset{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0 12px;padding:10px;border:1px solid var(--ag-line);border-radius:10px;background:var(--ag-tint);min-width:0}
+    .ag-editor label{display:block;color:var(--ag-muted);font-size:13px}
+    .ag-editor input,.ag-editor select,.ag-editor textarea{box-sizing:border-box;min-width:0;width:100%;padding:7px 8px;border:1px solid #cfc6dc;border-radius:7px;background:#fff;color:var(--ag-ink);font:inherit}
+    .ag-editor fieldset input,.ag-editor textarea{margin-top:4px}
+    .ag-editor .ag-stock{animation:none}
+    .ag-stock-toolbar{position:sticky;top:0;z-index:1;padding-block:6px 2px;background:#fff}
+    .ag-stock-head,.ag-stock-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+    .ag-stock-head{justify-content:space-between;margin-bottom:8px}
+    .ag-stock-actions button{padding:4px 8px;font-size:12px}
+    .ag-stock-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px}
+    .ag-editor [data-stock-status]{margin:6px 0;color:var(--ag-muted);font-size:12px}
+    .ag-editor ul{list-style:none;margin:0;padding:0;border-top:1px solid var(--ag-line)}
+    .ag-editor li{display:grid;grid-template-columns:minmax(0,1fr) 8em;align-items:center;gap:12px;padding:8px 2px;border-bottom:1px solid var(--ag-line)}
+    .ag-editor li label{color:var(--ag-ink);font-weight:600;overflow-wrap:anywhere}
+    .ag-editor li small{display:block;color:var(--ag-muted);font:12px/1.5 ui-monospace,monospace}
+    .ag-editor li input{text-align:right;font-variant-numeric:tabular-nums}
+    .ag-editor li[data-stock-state="zero"] input{background:var(--ag-tint);color:var(--ag-muted)}
+    .ag-editor ul[data-filter="owned"] li[data-stock-state="zero"],.ag-editor ul[data-filter="zero"] li[data-stock-state="owned"]{display:none}
+    .ag-editor details{margin-top:12px;border:1px solid var(--ag-line);border-radius:8px;padding:6px 10px}
+    .ag-editor summary{cursor:pointer;color:var(--ag-muted)}
+    .ag-editor textarea{font:13px/1.5 ui-monospace,monospace;resize:vertical}
+    .ag-footer{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;border-top:1px solid var(--ag-line)}
+    .ag-footer [data-save-status]{margin:0;margin-inline-end:auto;flex:1 1 12rem;color:var(--ag-muted);font-size:13px;align-self:center}
+    @media(max-width:480px){.ag-editor header,.ag-body,.ag-footer{padding-left:12px;padding-right:12px}.ag-editor li{grid-template-columns:minmax(0,1fr) 6em}.ag-footer [data-save-status]{flex-basis:100%}.ag-panel button{padding-inline:6px}.ag-target input{width:4.7em}}
+  `;
+  document.head.append(styles);
+
   const editor = document.createElement('dialog');
   editor.className = 'ag-editor';
   editor.setAttribute('aria-label', '编辑本地存档');
   editor.innerHTML = `
-    <style>
-      .ag-editor{box-sizing:border-box;width:min(41rem,calc(100vw - 24px));max-height:88dvh;margin:auto;padding:0;overflow:hidden;border:1px solid #d9d8e8;border-radius:16px;background:#fff;color:#242041;font:14px/1.45 system-ui,sans-serif}
-      .ag-editor form{display:flex;flex-direction:column;max-height:88dvh;margin:0}
-      .ag-editor header,.ag-footer{padding:14px 20px;background:#f9f8ff}
-      .ag-editor header{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid #e6e4f1}
-      .ag-editor h2,.ag-editor h3{margin:0;color:#242041;font:650 18px/1.3 system-ui,sans-serif}
-      .ag-editor h3{font-size:15px}
-      .ag-body{overflow:auto;padding:16px 20px;min-height:0}
-      .ag-editor fieldset{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 18px;padding:0;border:0;min-width:0}
-      .ag-editor label{display:block;color:#494367;font-size:13px}
-      .ag-editor input,.ag-editor textarea{box-sizing:border-box;width:100%;margin:4px 0 0;padding:6px 8px;border:1px solid #c9c6df;border-radius:7px;background:#fff;color:#242041;font:inherit}
-      .ag-editor input:focus-visible,.ag-editor button:focus-visible,.ag-editor summary:focus-visible,.ag-editor textarea:focus-visible{outline:2px solid #5942ac;outline-offset:2px}
-      .ag-stock-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
-      .ag-editor [data-stock-status]{margin:6px 0;color:#5b5575;font-size:12px}
-      .ag-editor ul{list-style:none;margin:0;padding:0;border-top:1px solid #e6e4f1}
-      .ag-editor li{display:grid;grid-template-columns:minmax(0,1fr) 7em;align-items:center;gap:12px;padding:7px 0;border-bottom:1px solid #e6e4f1}
-      .ag-editor li label{color:#242041;font-weight:600;overflow-wrap:anywhere}
-      .ag-editor li small{display:block;color:#655f7e;font:12px/1.5 ui-monospace,monospace}
-      .ag-editor li input{margin:0;text-align:right;font-variant-numeric:tabular-nums}
-      .ag-editor details{margin-top:14px}
-      .ag-editor summary{cursor:pointer;color:#494367}
-      .ag-editor textarea{font:13px/1.5 ui-monospace,monospace;resize:vertical}
-      .ag-footer{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;border-top:1px solid #e6e4f1}
-      .ag-footer [data-save-status]{margin:0;flex-basis:100%;color:#494367;font-size:13px}
-      .ag-editor button{padding:6px 10px;border:1px solid #d9d5ea;border-radius:7px;background:#fff;color:#352b5b;font:inherit;cursor:pointer}
-      .ag-editor button:disabled{opacity:.55;cursor:default}
-      .ag-editor button[type=submit]{background:#5942ac;border-color:#5942ac;color:white;font-weight:600}
-      @media(max-width:480px){.ag-editor header,.ag-body,.ag-footer{padding-left:12px;padding-right:12px}.ag-editor li{grid-template-columns:minmax(0,1fr) 6em}}
-    </style>
     <form>
       <header><h2>编辑本地存档</h2><button type="button" data-close>关闭</button></header>
       <div class="ag-body">
@@ -210,10 +232,25 @@
           <label>已开包数 <input type="number" name="draws" min="0" step="1"></label>
           <label title="修改等级会清空当前等级的经验">等级 <input type="number" name="level" min="1" step="1"></label>
         </fieldset>
-        <section aria-labelledby="ag-stock-title">
-          <div class="ag-stock-head"><h3 id="ag-stock-title">卡包库存</h3><button type="button" data-refresh title="放弃未保存的修改并读取当前存档">重新读取存档</button></div>
-          <input type="search" aria-label="搜索卡包" placeholder="搜索卡包名称、作品或编号" autocomplete="off">
-          <p data-stock-status role="status"></p>
+        <section class="ag-stock" aria-labelledby="ag-stock-title">
+          <div class="ag-stock-toolbar">
+            <div class="ag-stock-head">
+              <h3 id="ag-stock-title">卡包库存</h3>
+              <div class="ag-stock-actions">
+                <button type="button" data-zero-packs>全部卡包归零</button>
+                <button type="button" data-refresh title="放弃未保存的修改并读取当前存档">重新读取存档</button>
+              </div>
+            </div>
+            <div class="ag-stock-controls">
+              <input type="search" aria-label="搜索卡包" placeholder="名称、作品或编号" autocomplete="off">
+              <select aria-label="按库存筛选卡包">
+                <option value="all">全部卡包</option>
+                <option value="owned">有库存</option>
+                <option value="zero">零库存</option>
+              </select>
+            </div>
+            <p data-stock-status role="status"></p>
+          </div>
           <ul data-stock></ul>
         </section>
         <details>
@@ -224,7 +261,7 @@
       <footer class="ag-footer">
         <p data-save-status role="status">保存前会备份当前存档。</p>
         <button type="button" data-backup>载入上次备份</button>
-        <button type="submit">保存并刷新</button>
+        <button type="submit" class="ag-primary">保存并刷新</button>
       </footer>
     </form>`;
   document.body.append(editor);
@@ -235,9 +272,11 @@
   const feedback = form.querySelector('[data-save-status]');
   const backup = form.querySelector('[data-backup]');
   const search = form.querySelector('input[type="search"]');
+  const stockFilter = form.querySelector('select');
   const stock = form.querySelector('[data-stock]');
   const stockStatus = form.querySelector('[data-stock-status]');
-  let packLabels = new Map();
+  let packCatalog = new Map();
+  let draft = null;
   let originalSave;
 
   function idle() {
@@ -271,7 +310,7 @@
     } catch {
       previous = null;
     }
-    const labels = new Map([...packLabels, ...Object.entries(previous ?? {})]);
+    const labels = new Map([...packCatalog, ...Object.entries(previous ?? {})]);
     for (const key of Object.keys(packs ?? {})) {
       if (!labels.has(key)) labels.set(key, '');
     }
@@ -288,18 +327,30 @@
         if (!labels.has(variant)) labels.set(variant, '');
       }
     }
-    packLabels = labels;
+    packCatalog = labels;
     const updated = JSON.stringify(Object.fromEntries(labels));
     if (updated !== stored) localStorage.setItem(catalogKey, updated);
   }
 
-  function scanCurrentPacks() {
+  function scanCurrentPacks(packs) {
     try {
-      const data = JSON.parse(localStorage.getItem(saveKey));
-      scanPackCatalog(data?.packs);
+      scanPackCatalog(packs ?? JSON.parse(localStorage.getItem(saveKey))?.packs);
     } catch (error) {
       console.warn('Could not update the pack catalog', error);
     }
+  }
+
+  function refreshStockView() {
+    const filter = stockFilter.value;
+    stock.dataset.filter = filter;
+    if (!draft) return;
+
+    const total = stock.childElementCount;
+    const owned = stock.querySelectorAll('[data-stock-state="owned"]').length;
+    const visible = filter === 'owned' ? owned : filter === 'zero' ? total - owned : total;
+    const unfiltered = filter === 'all' && !search.value.trim();
+    if (unfiltered) stockStatus.textContent = total ? `有库存 ${owned} 种 · 已记录 ${total} 种` : '库存里没有卡包';
+    else stockStatus.textContent = visible ? `显示 ${visible} 种卡包` : '没有匹配的卡包';
   }
 
   function renderStock(packs) {
@@ -313,7 +364,7 @@
     const entries = Object.entries(packs).filter(([, count]) => Number.isSafeInteger(count) && count >= 0);
     const pool = window.ANIME;
     const inventory = new Map(entries);
-    for (const key of packLabels.keys()) {
+    for (const key of packCatalog.keys()) {
       if (!Object.hasOwn(packs, key)) inventory.set(key, 0);
     }
     const rows = document.createDocumentFragment();
@@ -323,8 +374,9 @@
       const isWork = kind === 'work' || kind === 'workRare';
       const work = isWork ? pool?.workInfo?.(Number(workId)) : null;
       const siteName = work ? `${kind === 'workRare' ? '稀有' : ''}${work.title}包` : pool?.packNames?.[kind];
-      const scannedName = packLabels.get(key);
-      const title = typeof scannedName === 'string' && scannedName ? scannedName : typeof siteName === 'string' ? siteName : kind === 'base' ? '基础包' : key;
+      const scannedName = packCatalog.get(key);
+      const fallback = kind === 'base' ? '基础包' : key;
+      const title = (typeof scannedName === 'string' && scannedName) || (typeof siteName === 'string' ? siteName : fallback);
       const searchable = `${title} ${key} ${work?.title ?? ''}`.normalize('NFKC').toLowerCase();
       if (!terms.every(term => searchable.includes(term))) continue;
 
@@ -332,6 +384,7 @@
       const label = document.createElement('label');
       const meta = document.createElement('small');
       const quantity = document.createElement('input');
+      row.dataset.stockState = count > 0 ? 'owned' : 'zero';
       quantity.id = `ag-stock-${++matches}`;
       quantity.type = 'number';
       quantity.min = '0';
@@ -347,21 +400,29 @@
       rows.append(row);
     }
     stock.append(rows);
-    if (!terms.length && matches) stockStatus.textContent = `库存 ${entries.filter(([, count]) => count > 0).length} 种 · 已记录 ${matches} 种`;
-    else stockStatus.textContent = matches ? `找到 ${matches} 种卡包` : inventory.size ? '没有匹配的卡包' : '库存里没有卡包';
+    refreshStockView();
+  }
+
+  function syncDraftJson() {
+    json.value = JSON.stringify(draft, null, 2);
+  }
+
+  function renderDraft() {
+    fillFields(draft);
+    renderStock(draft?.packs);
   }
 
   function loadDraft(data) {
-    json.value = JSON.stringify(data, null, 2);
-    fillFields(data);
-    renderStock(data.packs);
+    draft = data;
+    syncDraftJson();
+    renderDraft();
   }
 
   function readCurrentSave() {
     const raw = localStorage.getItem(saveKey);
     if (raw === null) throw new Error('当前没有存档，请先开一包让游戏创建存档');
     const data = parseSave(raw);
-    scanCurrentPacks();
+    scanCurrentPacks(data.packs);
     loadDraft(data);
     originalSave = raw;
     backup.disabled = localStorage.getItem(backupKey) === null;
@@ -374,6 +435,7 @@
     }
     try {
       search.value = '';
+      stockFilter.value = 'all';
       readCurrentSave();
       feedback.textContent = '保存前会备份当前存档。';
       editor.showModal();
@@ -384,52 +446,52 @@
 
   json.addEventListener('input', () => {
     try {
-      const data = parseSave(json.value);
-      fillFields(data);
-      renderStock(data.packs);
+      draft = parseSave(json.value);
       feedback.textContent = '';
     } catch {
-      fillFields(null);
-      renderStock(null);
+      draft = null;
       feedback.textContent = '请检查 JSON 格式和存档字段';
     }
+    renderDraft();
   });
 
   search.addEventListener('input', () => {
-    if (!fields.disabled) renderStock(parseSave(json.value).packs);
+    if (draft) renderStock(draft.packs);
   });
+  stockFilter.addEventListener('change', refreshStockView);
 
   stock.addEventListener('change', ({ target }) => {
     const key = target.dataset.stockKey;
-    if (!key) return;
-    const data = parseSave(json.value);
+    if (!draft || !key) return;
     const quantity = target.valueAsNumber;
     if (!Number.isSafeInteger(quantity) || quantity < 0) {
-      target.value = String(data.packs[key] ?? 0);
+      target.value = String(draft.packs[key] ?? 0);
       feedback.textContent = '卡包数量必须是非负整数';
       return;
     }
-    if (quantity === 0 && !Object.hasOwn(data.packs, key)) return;
-    data.packs[key] = quantity;
-    if (key === 'base:1') data.baseLimited = true;
-    json.value = JSON.stringify(data, null, 2);
+    if (quantity === 0 && !Object.hasOwn(draft.packs, key)) return;
+    draft.packs[key] = quantity;
+    if (key === 'base:1') draft.baseLimited = true;
+    target.closest('li').dataset.stockState = quantity > 0 ? 'owned' : 'zero';
+    syncDraftJson();
+    refreshStockView();
     feedback.textContent = '';
   });
 
   fields.addEventListener('change', ({ target }) => {
+    if (!draft) return;
     const value = target.valueAsNumber;
-    const data = parseSave(json.value);
     if (!Number.isSafeInteger(value) || value < Number(target.min)) {
-      fillFields(data);
+      fillFields(draft);
       feedback.textContent = '请输入有效的整数';
       return;
     }
     if (target.name === 'level') {
-      if (data.level.lv !== value) Object.assign(data.level, { lv: value, charge: 0, tints: [] });
+      if (draft.level.lv !== value) Object.assign(draft.level, { lv: value, charge: 0, tints: [] });
     } else {
-      data[target.name] = value;
+      draft[target.name] = value;
     }
-    json.value = JSON.stringify(data, null, 2);
+    syncDraftJson();
     feedback.textContent = '';
   });
 
@@ -440,6 +502,15 @@
     } catch (error) {
       feedback.textContent = `读取存档失败：${error.message}`;
     }
+  });
+
+  form.querySelector('[data-zero-packs]').addEventListener('click', () => {
+    if (!draft) return;
+    for (const key of Object.keys(draft.packs)) draft.packs[key] = 0;
+    draft.baseLimited = true;
+    syncDraftJson();
+    renderStock(draft.packs);
+    feedback.textContent = '草稿中的卡包数量已全部设为 0，点击「保存并刷新」应用';
   });
 
   backup.addEventListener('click', () => {
@@ -459,14 +530,15 @@
       return;
     }
     try {
-      const updated = JSON.stringify(parseSave(json.value));
+      const data = draft ?? parseSave(json.value);
+      const updated = JSON.stringify(data);
       if (localStorage.getItem(saveKey) !== originalSave) {
         feedback.textContent = '游戏存档已变化，请点击「重新读取存档」';
         return;
       }
       localStorage.setItem(backupKey, originalSave);
       localStorage.setItem(saveKey, updated);
-      scanCurrentPacks();
+      scanCurrentPacks(data.packs);
       location.reload();
     } catch (error) {
       feedback.textContent = `保存失败：${error.message}`;
