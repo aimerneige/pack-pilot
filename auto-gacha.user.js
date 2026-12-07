@@ -1,15 +1,15 @@
 // ==UserScript==
 // @name         四万分之一 · 自动抽卡
 // @namespace    https://ani.linxy.dev/
-// @version      1.7.0
+// @version      1.8.0
 // @description  自动打开已有卡包，编辑和备份本地游戏存档
 // @match        https://ani.linxy.dev/*
-// @run-at       document-idle
+// @run-at       document-start
 // @grant        none
 // @noframes
 // ==/UserScript==
 
-(() => {
+(async () => {
   'use strict';
 
   const byId = id => document.getElementById(id);
@@ -18,6 +18,46 @@
   const saveKey = 'anime-archive-1';
   const backupKey = `${saveKey}:editor-backup`;
   const catalogKey = `${saveKey}:pack-catalog`;
+  const allowedWorksKey = `${saveKey}:allowed-works`;
+
+  function readAllowedWorks(raw) {
+    try {
+      const ids = JSON.parse(raw);
+      return new Set(Array.isArray(ids) ? ids.filter(id => Number.isSafeInteger(id) && id >= 0) : []);
+    } catch {
+      return new Set();
+    }
+  }
+
+  function allowSelectedWorks(pool) {
+    if (typeof pool?.isWorkCandidate !== 'function') return;
+    let allowed;
+    try {
+      allowed = readAllowedWorks(localStorage.getItem(allowedWorksKey));
+    } catch {
+      return;
+    }
+    if (!allowed.size) return;
+    const native = pool.isWorkCandidate;
+    pool.isWorkCandidate = id => native(id) || (allowed.has(Number(id)) && pool.workInfo(Number(id))?.size > 0);
+  }
+
+  // 游戏脚本载入存档时就会降级未获准的作品包，必须在卡池赋值时放开选中的作品。
+  if (window.ANIME) {
+    allowSelectedWorks(window.ANIME);
+  } else if (!Object.hasOwn(window, 'ANIME')) {
+    Object.defineProperty(window, 'ANIME', {
+      configurable: true,
+      set(pool) {
+        Object.defineProperty(window, 'ANIME', { value: pool, writable: true, enumerable: true, configurable: true });
+        allowSelectedWorks(pool);
+      },
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    await new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
+  }
 
   const panel = document.createElement('div');
   panel.className = 'ag-panel';
@@ -381,7 +421,7 @@
     }
     if (query || exactWorkId) {
       const workIds = exactWorkId
-        ? (pool?.isWorkCandidate?.(exactWorkId) ? [Number(exactWorkId)] : [])
+        ? (editedWorkId !== null || pool?.isWorkCandidate?.(exactWorkId) ? [Number(exactWorkId)] : [])
         : (pool?.workCandidates?.() ?? []);
       for (const id of workIds) {
         for (const key of workPackKeys(id)) {
@@ -466,7 +506,9 @@
       search.value = '';
       stockFilter.value = 'all';
       readCurrentSave();
-      feedback.textContent = '保存前会备份当前存档。';
+      feedback.textContent = workId !== null && !window.ANIME.isWorkCandidate(workId)
+        ? '填入数量并保存后启用该作品卡包，稀有度取决于作品卡池。'
+        : '保存前会备份当前存档。';
       editor.showModal();
     } catch (error) {
       status.textContent = `读取存档失败：${error.message}`;
@@ -553,6 +595,31 @@
     }
   });
 
+  function writeSave(data) {
+    const updated = JSON.stringify(data);
+    const enablingWork = editedWorkId !== null && !window.ANIME.isWorkCandidate(editedWorkId) &&
+      workPackKeys(editedWorkId).some(key => data.packs[key] > 0);
+    if (!enablingWork) {
+      localStorage.setItem(saveKey, updated);
+      return;
+    }
+
+    const previous = localStorage.getItem(allowedWorksKey);
+    const allowed = readAllowedWorks(previous);
+    allowed.add(Number(editedWorkId));
+    const changed = JSON.stringify([...allowed]);
+    localStorage.setItem(allowedWorksKey, changed);
+    try {
+      localStorage.setItem(saveKey, updated);
+    } catch (error) {
+      if (localStorage.getItem(allowedWorksKey) === changed) {
+        if (previous === null) localStorage.removeItem(allowedWorksKey);
+        else localStorage.setItem(allowedWorksKey, previous);
+      }
+      throw error;
+    }
+  }
+
   form.querySelector('[data-close]').addEventListener('click', () => editor.close());
   form.addEventListener('submit', event => {
     event.preventDefault();
@@ -562,13 +629,12 @@
     }
     try {
       const data = draft ?? parseSave(json.value);
-      const updated = JSON.stringify(data);
       if (localStorage.getItem(saveKey) !== originalSave) {
         feedback.textContent = '游戏存档已变化，请点击「重新读取存档」';
         return;
       }
       localStorage.setItem(backupKey, originalSave);
-      localStorage.setItem(saveKey, updated);
+      writeSave(data);
       scanCurrentPacks(data.packs);
       location.reload();
     } catch (error) {
@@ -587,8 +653,9 @@
     button.type = 'button';
     button.className = 'ag-work-action';
     button.dataset.agWork = id;
-    button.textContent = '编辑卡包';
-    button.setAttribute('aria-label', `编辑 ${title} 的卡包`);
+    const action = window.ANIME.isWorkCandidate(id) ? '编辑' : '启用';
+    button.textContent = `${action}卡包`;
+    button.setAttribute('aria-label', `${action} ${title} 的卡包`);
     return button;
   }
 
@@ -597,12 +664,13 @@
     if (!pool?.isWorkCandidate) return;
     for (const row of worksList.querySelectorAll(':scope > button[data-work]')) {
       const id = row.dataset.work;
-      if (!pool.isWorkCandidate(id)) continue;
+      const work = pool.workInfo(Number(id));
+      if (!work?.size) continue;
       // 图鉴作品行本身是按钮，编辑入口需要和它并列。
       const group = document.createElement('div');
       group.className = 'ag-work-row';
       row.replaceWith(group);
-      group.append(row, workEditButton(id, pool.workInfo(Number(id)).title));
+      group.append(row, workEditButton(id, work.title));
     }
 
     const title = workHead.querySelector('.wh-title')?.textContent;
@@ -612,7 +680,7 @@
       const cardId = binderList.querySelector('[data-person]')?.dataset.person;
       id = pool.card?.(cardId)?.workIndex;
     }
-    if (id != null && pool.isWorkCandidate(id) && pool.workInfo(Number(id))?.title === title) {
+    if (id != null && pool.workInfo(Number(id))?.title === title) {
       workHead.prepend(workEditButton(String(id), title));
     }
   }
