@@ -3,6 +3,10 @@
 // @namespace    https://ani.linxy.dev/
 // @version      1.8.0
 // @description  自动打开已有卡包，编辑和备份本地游戏存档
+// @author       aimerneige
+// @license      MIT
+// @homepageURL  https://github.com/aimerneige/pack-pilot
+// @supportURL   https://github.com/aimerneige/pack-pilot/issues
 // @match        https://ani.linxy.dev/*
 // @run-at       document-start
 // @grant        none
