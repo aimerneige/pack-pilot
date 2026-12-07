@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         四万分之一 · 自动抽卡
 // @namespace    https://ani.linxy.dev/
-// @version      1.1.1
+// @version      1.2.0
 // @description  自动打开已有卡包，编辑和备份本地游戏存档
 // @match        https://ani.linxy.dev/*
 // @run-at       document-idle
@@ -134,28 +134,62 @@
   });
 
   const editor = document.createElement('dialog');
+  editor.className = 'ag-editor';
   editor.setAttribute('aria-label', '编辑本地存档');
-  editor.style.cssText = 'box-sizing:border-box;width:min(38rem,calc(100vw - 24px));max-height:85vh;overflow:auto;padding:20px;border:1px solid #b7b9da;border-radius:12px;background:#f5f5ff;color:#242041;font:14px/1.5 system-ui,sans-serif';
   editor.innerHTML = `
-    <h2 style="margin-top:0">编辑本地存档</h2>
-    <p>保存前会备份当前存档，保存后页面会刷新。</p>
+    <style>
+      .ag-editor{box-sizing:border-box;width:min(41rem,calc(100vw - 24px));max-height:88dvh;margin:auto;padding:0;overflow:hidden;border:1px solid #d9d8e8;border-radius:16px;background:#fff;color:#242041;font:14px/1.45 system-ui,sans-serif}
+      .ag-editor form{display:flex;flex-direction:column;max-height:88dvh;margin:0}
+      .ag-editor header,.ag-footer{padding:14px 20px;background:#f9f8ff}
+      .ag-editor header{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid #e6e4f1}
+      .ag-editor h2,.ag-editor h3{margin:0;color:#242041;font:650 18px/1.3 system-ui,sans-serif}
+      .ag-editor h3{font-size:15px}
+      .ag-body{overflow:auto;padding:16px 20px;min-height:0}
+      .ag-editor fieldset{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 18px;padding:0;border:0;min-width:0}
+      .ag-editor label{display:block;color:#494367;font-size:13px}
+      .ag-editor input,.ag-editor textarea{box-sizing:border-box;width:100%;margin:4px 0 0;padding:6px 8px;border:1px solid #c9c6df;border-radius:7px;background:#fff;color:#242041;font:inherit}
+      .ag-editor input:focus-visible,.ag-editor button:focus-visible,.ag-editor summary:focus-visible,.ag-editor textarea:focus-visible{outline:2px solid #5942ac;outline-offset:2px}
+      .ag-stock-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+      .ag-editor [data-stock-status]{margin:6px 0;color:#5b5575;font-size:12px}
+      .ag-editor ul{list-style:none;margin:0;padding:0;border-top:1px solid #e6e4f1}
+      .ag-editor li{display:grid;grid-template-columns:minmax(0,1fr) 7em;align-items:center;gap:12px;padding:7px 0;border-bottom:1px solid #e6e4f1}
+      .ag-editor li label{color:#242041;font-weight:600;overflow-wrap:anywhere}
+      .ag-editor li small{display:block;color:#655f7e;font:12px/1.5 ui-monospace,monospace}
+      .ag-editor li input{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+      .ag-editor details{margin-top:14px}
+      .ag-editor summary{cursor:pointer;color:#494367}
+      .ag-editor textarea{font:13px/1.5 ui-monospace,monospace;resize:vertical}
+      .ag-footer{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;border-top:1px solid #e6e4f1}
+      .ag-footer [data-save-status]{margin:0;flex-basis:100%;color:#494367;font-size:13px}
+      .ag-editor button{padding:6px 10px;border:1px solid #d9d5ea;border-radius:7px;background:#fff;color:#352b5b;font:inherit;cursor:pointer}
+      .ag-editor button:disabled{opacity:.55;cursor:default}
+      .ag-editor button[type=submit]{background:#5942ac;border-color:#5942ac;color:white;font-weight:600}
+      @media(max-width:480px){.ag-editor header,.ag-body,.ag-footer{padding-left:12px;padding-right:12px}.ag-editor li{grid-template-columns:minmax(0,1fr) 6em}}
+    </style>
     <form>
-      <fieldset style="display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:8px">
-        <legend>常用字段</legend>
-        <label>星辰 <input type="number" name="stardust" min="0" step="1" style="width:7em"></label>
-        <label>基础卡包 <input type="number" name="basePacks" min="0" step="1" style="width:7em"></label>
-        <label>黄金名人包 <input type="number" name="goldFamousPacks" min="0" step="1" style="width:7em"></label>
-        <label>已开包数 <input type="number" name="draws" min="0" step="1" style="width:7em"></label>
-        <label title="修改等级会清空当前等级的经验">等级 <input type="number" name="level" min="1" step="1" style="width:7em"></label>
-      </fieldset>
-      <details style="margin:12px 0">
-        <summary>完整 JSON</summary>
-        <textarea aria-label="完整存档 JSON" rows="12" spellcheck="false" style="box-sizing:border-box;width:100%;font-family:monospace"></textarea>
-      </details>
-      <p data-save-status role="status"></p>
-      <button type="submit">保存并刷新</button>
-      <button type="button" data-backup>载入上次备份</button>
-      <button type="button" data-close>取消</button>
+      <header><h2>编辑本地存档</h2><button type="button" data-close>关闭</button></header>
+      <div class="ag-body">
+        <fieldset aria-label="常用字段">
+          <label>星辰 <input type="number" name="stardust" min="0" step="1"></label>
+          <label>已开包数 <input type="number" name="draws" min="0" step="1"></label>
+          <label title="修改等级会清空当前等级的经验">等级 <input type="number" name="level" min="1" step="1"></label>
+        </fieldset>
+        <section aria-labelledby="ag-stock-title">
+          <div class="ag-stock-head"><h3 id="ag-stock-title">卡包库存</h3><button type="button" data-refresh title="放弃未保存的修改并读取当前存档">重新读取存档</button></div>
+          <input type="search" aria-label="搜索卡包" placeholder="搜索卡包名称、作品或编号" autocomplete="off">
+          <p data-stock-status role="status"></p>
+          <ul data-stock></ul>
+        </section>
+        <details>
+          <summary>完整 JSON</summary>
+          <textarea aria-label="完整存档 JSON" rows="12" spellcheck="false"></textarea>
+        </details>
+      </div>
+      <footer class="ag-footer">
+        <p data-save-status role="status">保存前会备份当前存档。</p>
+        <button type="button" data-backup>载入上次备份</button>
+        <button type="submit">保存并刷新</button>
+      </footer>
     </form>`;
   document.body.append(editor);
 
@@ -164,6 +198,10 @@
   const json = form.querySelector('textarea');
   const feedback = form.querySelector('[data-save-status]');
   const backup = form.querySelector('[data-backup]');
+  const search = form.querySelector('input[type="search"]');
+  const stock = form.querySelector('[data-stock]');
+  const stockStatus = form.querySelector('[data-stock-status]');
+  let packLabels;
   let originalSave;
 
   function idle() {
@@ -185,16 +223,69 @@
   function fillFields(data) {
     fields.disabled = !data;
     form.elements.stardust.value = data?.stardust ?? 0;
-    form.elements.basePacks.value = data?.packs['base:1'] ?? 0;
-    form.elements.goldFamousPacks.value = data?.packs['goldFamous:1'] ?? 0;
     form.elements.draws.value = data?.draws ?? 0;
     form.elements.level.value = data?.level.lv ?? 1;
+  }
+
+  function renderStock(packs) {
+    stock.replaceChildren();
+    if (!packs) {
+      stockStatus.textContent = '请先修正存档 JSON';
+      return;
+    }
+
+    const terms = search.value.normalize('NFKC').toLowerCase().trim().split(/\s+/).filter(Boolean);
+    const entries = Object.entries(packs).filter(([, count]) => Number.isSafeInteger(count) && count >= 0);
+    const pool = window.ANIME;
+    const rows = document.createDocumentFragment();
+    let matches = 0;
+    for (const [key, count] of entries) {
+      const [kind, size, workId] = key.split(':');
+      const isWork = kind === 'work' || kind === 'workRare';
+      const work = isWork ? pool?.workInfo?.(Number(workId)) : null;
+      const siteName = work ? `${kind === 'workRare' ? '稀有' : ''}${work.title}包` : pool?.packNames?.[kind];
+      const title = packLabels.get(key) || (typeof siteName === 'string' ? siteName : kind === 'base' ? '基础包' : key);
+      const searchable = `${title} ${key} ${work?.title ?? ''}`.normalize('NFKC').toLowerCase();
+      if (!terms.every(term => searchable.includes(term))) continue;
+
+      const row = document.createElement('li');
+      const label = document.createElement('label');
+      const meta = document.createElement('small');
+      const quantity = document.createElement('input');
+      quantity.id = `ag-stock-${++matches}`;
+      quantity.type = 'number';
+      quantity.min = '0';
+      quantity.step = '1';
+      quantity.value = String(count);
+      quantity.dataset.stockKey = key;
+      label.htmlFor = quantity.id;
+      label.textContent = title;
+      meta.textContent = /^\d+$/.test(size) ? `${key} · 每包 ${size} 张` : key;
+      label.append(meta);
+      row.append(label, quantity);
+      rows.append(row);
+    }
+    stock.append(rows);
+    stockStatus.textContent = matches ? `显示 ${matches} / ${entries.length} 种卡包` : entries.length ? '没有匹配的卡包' : '库存里没有卡包';
   }
 
   function loadDraft(raw) {
     const data = parseSave(raw);
     json.value = JSON.stringify(data, null, 2);
     fillFields(data);
+    renderStock(data.packs);
+  }
+
+  function readCurrentSave() {
+    const raw = localStorage.getItem(saveKey);
+    if (raw === null) throw new Error('当前没有存档，请先开一包让游戏创建存档');
+    packLabels = new Map([...document.querySelectorAll('#tray [data-pack][aria-label]')].map(button => [
+      button.dataset.pack,
+      button.getAttribute('aria-label').replace(/\s+\d+\s*张$/, ''),
+    ]));
+    loadDraft(raw);
+    originalSave = raw;
+    backup.disabled = localStorage.getItem(backupKey) === null;
   }
 
   edit.addEventListener('click', () => {
@@ -203,14 +294,9 @@
       return;
     }
     try {
-      originalSave = localStorage.getItem(saveKey);
-      if (originalSave === null) {
-        status.textContent = '当前没有存档，请先开一包让游戏创建存档';
-        return;
-      }
-      loadDraft(originalSave);
-      backup.disabled = localStorage.getItem(backupKey) === null;
-      feedback.textContent = '';
+      search.value = '';
+      readCurrentSave();
+      feedback.textContent = '保存前会备份当前存档。';
       editor.showModal();
     } catch (error) {
       status.textContent = `读取存档失败：${error.message}`;
@@ -219,12 +305,35 @@
 
   json.addEventListener('input', () => {
     try {
-      fillFields(parseSave(json.value));
+      const data = parseSave(json.value);
+      fillFields(data);
+      renderStock(data.packs);
       feedback.textContent = '';
     } catch {
       fillFields(null);
+      renderStock(null);
       feedback.textContent = '请检查 JSON 格式和存档字段';
     }
+  });
+
+  search.addEventListener('input', () => {
+    if (!fields.disabled) renderStock(parseSave(json.value).packs);
+  });
+
+  stock.addEventListener('change', ({ target }) => {
+    const key = target.dataset.stockKey;
+    if (!key) return;
+    const data = parseSave(json.value);
+    const quantity = target.valueAsNumber;
+    if (!Number.isSafeInteger(quantity) || quantity < 0) {
+      target.value = String(data.packs[key]);
+      feedback.textContent = '卡包数量必须是非负整数';
+      return;
+    }
+    data.packs[key] = quantity;
+    if (key === 'base:1') data.baseLimited = true;
+    json.value = JSON.stringify(data, null, 2);
+    feedback.textContent = '';
   });
 
   fields.addEventListener('change', ({ target }) => {
@@ -235,18 +344,22 @@
       feedback.textContent = '请输入有效的整数';
       return;
     }
-    if (target.name === 'basePacks') {
-      data.packs['base:1'] = value;
-      data.baseLimited = true;
-    } else if (target.name === 'goldFamousPacks') {
-      data.packs['goldFamous:1'] = value;
-    } else if (target.name === 'level') {
+    if (target.name === 'level') {
       if (data.level.lv !== value) Object.assign(data.level, { lv: value, charge: 0, tints: [] });
     } else {
       data[target.name] = value;
     }
     json.value = JSON.stringify(data, null, 2);
     feedback.textContent = '';
+  });
+
+  form.querySelector('[data-refresh]').addEventListener('click', () => {
+    try {
+      readCurrentSave();
+      feedback.textContent = '已重新读取当前存档';
+    } catch (error) {
+      feedback.textContent = `读取存档失败：${error.message}`;
+    }
   });
 
   backup.addEventListener('click', () => {
@@ -268,7 +381,7 @@
     try {
       const updated = JSON.stringify(parseSave(json.value));
       if (localStorage.getItem(saveKey) !== originalSave) {
-        feedback.textContent = '游戏存档已变化，请关闭编辑器后重新打开';
+        feedback.textContent = '游戏存档已变化，请点击「重新读取存档」';
         return;
       }
       localStorage.setItem(backupKey, originalSave);
