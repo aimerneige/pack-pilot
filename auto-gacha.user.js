@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         四万分之一 · 自动抽卡
 // @namespace    https://ani.linxy.dev/
-// @version      1.5.0
+// @version      1.7.0
 // @description  自动打开已有卡包，编辑和备份本地游戏存档
 // @match        https://ani.linxy.dev/*
 // @run-at       document-idle
@@ -191,6 +191,8 @@
     .ag-editor header,.ag-footer{padding:12px 20px;background:var(--ag-tint)}
     .ag-editor header{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--ag-line)}
     .ag-editor h2,.ag-editor h3{margin:0;color:var(--ag-ink);font:650 18px/1.3 system-ui,sans-serif}
+    .ag-editor h2{overflow-wrap:anywhere}
+    .ag-editor header button{flex:none}
     .ag-editor h3{font-size:15px}
     .ag-body{overflow:auto;padding:0 20px 14px;min-height:0}
     .ag-editor fieldset{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0 12px;padding:10px;border:1px solid var(--ag-line);border-radius:10px;background:var(--ag-tint);min-width:0}
@@ -216,6 +218,10 @@
     .ag-editor textarea{font:13px/1.5 ui-monospace,monospace;resize:vertical}
     .ag-footer{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;border-top:1px solid var(--ag-line)}
     .ag-footer [data-save-status]{margin:0;margin-inline-end:auto;flex:1 1 12rem;color:var(--ag-muted);font-size:13px;align-self:center}
+    .ag-work-editor :is(fieldset,.ag-stock-controls,details,[data-zero-packs],[data-backup]){display:none}
+    .ag-work-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px}
+    .ag-work-action{padding:6px 8px;border:1px solid var(--line,#e6e0ef);border-radius:8px;color:var(--accent-text,#533a91);background:var(--panel,#fff);font:600 12px/1.3 system-ui,sans-serif;cursor:pointer;white-space:nowrap}
+    #workHead>.ag-work-action{float:right;margin-left:8px}
     @media(max-width:480px){.ag-editor header,.ag-body,.ag-footer{padding-left:12px;padding-right:12px}.ag-editor li{grid-template-columns:minmax(0,1fr) 6em}.ag-footer [data-save-status]{flex-basis:100%}.ag-panel button{padding-inline:6px}.ag-target input{width:4.7em}}
   `;
   document.head.append(styles);
@@ -242,7 +248,7 @@
               </div>
             </div>
             <div class="ag-stock-controls">
-              <input type="search" aria-label="搜索卡包" placeholder="名称、作品或编号" autocomplete="off">
+              <input type="search" aria-label="搜索卡包" placeholder="名称、作品或编号" title="可搜索尚未持有的作品包，输入 #作品编号可精确查找" autocomplete="off">
               <select aria-label="按库存筛选卡包">
                 <option value="all">全部卡包</option>
                 <option value="owned">有库存</option>
@@ -278,10 +284,10 @@
   let packCatalog = new Map();
   let draft = null;
   let originalSave;
+  let editedWorkId = null;
 
-  function idle() {
-    const screen = document.body.dataset.screen;
-    return !run && screen === 'home' && !document.documentElement.classList.contains('anime-loading') &&
+  function canEditSave(screen) {
+    return !run && document.body.dataset.screen === screen && !document.documentElement.classList.contains('anime-loading') &&
       byId('pouch')?.getAttribute('aria-busy') !== 'true' && !byId('dialog')?.open && byId('levelDialog')?.hidden &&
       !byId('stage')?.classList.contains('swapping') && !document.body.classList.contains('chest-collecting');
   }
@@ -300,6 +306,11 @@
     form.elements.stardust.value = data?.stardust ?? 0;
     form.elements.draws.value = data?.draws ?? 0;
     form.elements.level.value = data?.level.lv ?? 1;
+  }
+
+  function workPackKeys(id) {
+    // 作品十连来自星辰商店，只生成普通货架包和稀有货架包。
+    return [`work:3:${id}`, `work:5:${id}`, `workRare:3:${id}`];
   }
 
   function scanPackCatalog(packs) {
@@ -322,8 +333,7 @@
     for (const key of [...labels.keys()]) {
       const id = key.match(/^(?:work:(?:3|5|10)|workRare:3):(\d{1,6})$/)?.[1];
       if (!id || pool?.isWorkCandidate?.(Number(id)) === false) continue;
-      // 作品十连来自星辰商店，只推断普通货架包和稀有货架包。
-      for (const variant of [`work:3:${id}`, `work:5:${id}`, `workRare:3:${id}`]) {
+      for (const variant of workPackKeys(id)) {
         if (!labels.has(variant)) labels.set(variant, '');
       }
     }
@@ -360,12 +370,24 @@
       return;
     }
 
-    const terms = search.value.normalize('NFKC').toLowerCase().trim().split(/\s+/).filter(Boolean);
+    const query = search.value.normalize('NFKC').toLowerCase().trim();
+    const terms = query.split(/\s+/).filter(Boolean);
+    const exactWorkId = editedWorkId ?? query.match(/^#(\d{1,6})$/)?.[1];
     const entries = Object.entries(packs).filter(([, count]) => Number.isSafeInteger(count) && count >= 0);
     const pool = window.ANIME;
     const inventory = new Map(entries);
     for (const key of packCatalog.keys()) {
       if (!Object.hasOwn(packs, key)) inventory.set(key, 0);
+    }
+    if (query || exactWorkId) {
+      const workIds = exactWorkId
+        ? (pool?.isWorkCandidate?.(exactWorkId) ? [Number(exactWorkId)] : [])
+        : (pool?.workCandidates?.() ?? []);
+      for (const id of workIds) {
+        for (const key of workPackKeys(id)) {
+          if (!Object.hasOwn(packs, key)) inventory.set(key, 0);
+        }
+      }
     }
     const rows = document.createDocumentFragment();
     let matches = 0;
@@ -378,7 +400,8 @@
       const fallback = kind === 'base' ? '基础包' : key;
       const title = (typeof scannedName === 'string' && scannedName) || (typeof siteName === 'string' ? siteName : fallback);
       const searchable = `${title} ${key} ${work?.title ?? ''}`.normalize('NFKC').toLowerCase();
-      if (!terms.every(term => searchable.includes(term))) continue;
+      const matchesQuery = exactWorkId ? isWork && Number(workId) === Number(exactWorkId) : terms.every(term => searchable.includes(term));
+      if (!matchesQuery) continue;
 
       const row = document.createElement('li');
       const label = document.createElement('label');
@@ -428,12 +451,18 @@
     backup.disabled = localStorage.getItem(backupKey) === null;
   }
 
-  edit.addEventListener('click', () => {
-    if (!idle()) {
-      status.textContent = '请在开包主页空闲时编辑存档';
+  function openSaveEditor(workId = null) {
+    const screen = workId === null ? 'home' : 'binder';
+    if (!canEditSave(screen)) {
+      status.textContent = workId === null ? '请在开包主页空闲时编辑存档' : '请等图鉴空闲后再编辑卡包';
       return;
     }
     try {
+      editedWorkId = workId;
+      editor.classList.toggle('ag-work-editor', workId !== null);
+      const title = workId === null ? '编辑本地存档' : `${window.ANIME.workInfo(Number(workId)).title} · 卡包`;
+      editor.querySelector('h2').textContent = title;
+      editor.setAttribute('aria-label', title);
       search.value = '';
       stockFilter.value = 'all';
       readCurrentSave();
@@ -442,7 +471,9 @@
     } catch (error) {
       status.textContent = `读取存档失败：${error.message}`;
     }
-  });
+  }
+
+  edit.addEventListener('click', () => openSaveEditor());
 
   json.addEventListener('input', () => {
     try {
@@ -525,7 +556,7 @@
   form.querySelector('[data-close]').addEventListener('click', () => editor.close());
   form.addEventListener('submit', event => {
     event.preventDefault();
-    if (!idle()) {
+    if (!canEditSave(editedWorkId === null ? 'home' : 'binder')) {
       feedback.textContent = '请等游戏回到空闲状态后再保存';
       return;
     }
@@ -544,6 +575,63 @@
       feedback.textContent = `保存失败：${error.message}`;
     }
   });
+
+  const binder = byId('binderView');
+  const worksList = byId('worksList');
+  const workHead = byId('workHead');
+  const binderList = byId('binderList');
+  let viewedWorkId = null;
+
+  function workEditButton(id, title) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'ag-work-action';
+    button.dataset.agWork = id;
+    button.textContent = '编辑卡包';
+    button.setAttribute('aria-label', `编辑 ${title} 的卡包`);
+    return button;
+  }
+
+  function addWorkEditButtons() {
+    const pool = window.ANIME;
+    if (!pool?.isWorkCandidate) return;
+    for (const row of worksList.querySelectorAll(':scope > button[data-work]')) {
+      const id = row.dataset.work;
+      if (!pool.isWorkCandidate(id)) continue;
+      // 图鉴作品行本身是按钮，编辑入口需要和它并列。
+      const group = document.createElement('div');
+      group.className = 'ag-work-row';
+      row.replaceWith(group);
+      group.append(row, workEditButton(id, pool.workInfo(Number(id)).title));
+    }
+
+    const title = workHead.querySelector('.wh-title')?.textContent;
+    if (!title || workHead.querySelector('[data-ag-work]')) return;
+    let id = viewedWorkId;
+    if (id === null || pool.workInfo(Number(id))?.title !== title) {
+      const cardId = binderList.querySelector('[data-person]')?.dataset.person;
+      id = pool.card?.(cardId)?.workIndex;
+    }
+    if (id != null && pool.isWorkCandidate(id) && pool.workInfo(Number(id))?.title === title) {
+      workHead.prepend(workEditButton(String(id), title));
+    }
+  }
+
+  if (binder && worksList && workHead && binderList) {
+    binder.addEventListener('click', event => {
+      const button = event.target.closest('[data-ag-work]');
+      if (button) {
+        event.stopPropagation();
+        openSaveEditor(button.dataset.agWork);
+        return;
+      }
+      const row = event.target.closest('#worksList button[data-work]');
+      if (row) viewedWorkId = row.dataset.work;
+    }, { capture: true });
+    const binderObserver = new MutationObserver(addWorkEditButtons);
+    for (const container of [worksList, workHead, binderList]) binderObserver.observe(container, { childList: true });
+    addWorkEditButtons();
+  }
 
   const tray = byId('tray');
   const pile = byId('pileCount');
